@@ -10,6 +10,7 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Layers,
+  ShieldAlert,
 } from "lucide-react";
 
 interface SummaryCardsProps {
@@ -21,6 +22,9 @@ interface SummaryCardsProps {
   titheExpenseTotal?: number;
   tithePendingTotal?: number;
   projectedTitheTotal?: number;
+  indebtednessTotal?: number;
+  indebtednessCount?: number;
+  onOpenIndebtedness?: () => void;
   balance: number;
   cashBalance?: number;
   pendingAmount?: number;
@@ -39,6 +43,9 @@ export default function SummaryCards({
   titheExpenseTotal = 0,
   tithePendingTotal = 0,
   projectedTitheTotal = 0,
+  indebtednessTotal = 0,
+  indebtednessCount = 0,
+  onOpenIndebtedness,
   balance,
   cashBalance,
   pendingAmount = 0,
@@ -52,7 +59,7 @@ export default function SummaryCards({
   const availableLimit = Math.max(0, totalCardsLimit - totalCardsUsed);
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
       {/* Receitas Totais */}
       <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
         <div className="flex items-center justify-between">
@@ -89,7 +96,7 @@ export default function SummaryCards({
               Despesas Totais
             </span>
             <span className="text-[11px] font-semibold text-slate-500">
-              Gastos do mês (todas as saídas)
+              Gastos do mês (sem endividamento)
             </span>
           </div>
           <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
@@ -97,7 +104,7 @@ export default function SummaryCards({
           </div>
         </div>
         <div className="mt-3">
-          <h3 className="text-3xl font-extrabold text-rose-600 tracking-tight leading-none">
+          <h3 className="text-2xl xl:text-3xl font-extrabold text-rose-600 tracking-tight leading-none">
             {formatCurrency(totalExpense)}
           </h3>
           <div className="flex flex-wrap items-center justify-between gap-1.5 mt-2">
@@ -141,6 +148,43 @@ export default function SummaryCards({
                 <ArrowDownRight className="w-3 h-3 text-rose-500" />
                 Tudo pago
               </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Endividamento (Separado das Despesas Totais do mês) */}
+      <div className="bg-gradient-to-b from-rose-50/70 to-white p-5 rounded-2xl border-2 border-rose-300 shadow-xs flex flex-col justify-between">
+        <div className="flex items-center justify-between">
+          <div>
+            <span className="text-xs font-bold text-rose-800 uppercase tracking-wider block">
+              Endividamento
+            </span>
+            <span className="text-[11px] font-semibold text-rose-600/80">
+              Separado das despesas do mês
+            </span>
+          </div>
+          <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+            <ShieldAlert className="w-5 h-5" />
+          </div>
+        </div>
+        <div className="mt-3">
+          <h3 className="text-2xl font-extrabold text-rose-800 tracking-tight leading-none">
+            {formatCurrency(indebtednessTotal)}
+          </h3>
+          <div className="flex items-center justify-between gap-2 mt-2.5 text-xs">
+            <span className="text-slate-600 font-medium">
+              {indebtednessCount}{" "}
+              {indebtednessCount === 1 ? "pendência ativa" : "pendências ativas"}
+            </span>
+            {onOpenIndebtedness && (
+              <button
+                type="button"
+                onClick={onOpenIndebtedness}
+                className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold transition-colors"
+              >
+                Gerenciar
+              </button>
             )}
           </div>
         </div>

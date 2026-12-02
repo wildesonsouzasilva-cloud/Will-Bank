@@ -176,6 +176,7 @@
         "category": {
           "type": "string",
           "enum": [
+            "Endividamento",
             "Empréstimo",
             "Fatura de Cartão Atrasada",
             "Financiamento",

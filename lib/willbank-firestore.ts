@@ -199,6 +199,7 @@ function toGoalDoc(g: FinancialGoal, uid: string) {
 }
 
 const VALID_DEBT_CATEGORIES: DebtRecord["category"][] = [
+  "Endividamento",
   "Empréstimo",
   "Fatura de Cartão Atrasada",
   "Financiamento",

@@ -10,6 +10,8 @@ import {
   getYearMonthKey,
   buildDebtSchedule,
   computeCreditCardInvoiceDueDate,
+  isEndividamentoDebt,
+  isEndividamentoExpense,
 } from "@/lib/utils";
 import { Plus, Trash2, Pencil, CreditCard as CardIcon, Layers, AlertTriangle, CalendarClock } from "lucide-react";
 
@@ -208,14 +210,15 @@ export default function ExpenseTable({
     setInstallments("2");
   };
 
-  const defaultCategories = ["Dízimo", "Moradia", "Alimentação", "Educação", "Saúde", "Transporte", "Lazer", "Outros"];
+  const defaultCategories = ["Dízimo", "Moradia", "Alimentação", "Educação", "Saúde", "Transporte", "Lazer", "Endividamento", "Outros"];
   const categories = Array.from(new Set([...budgetCategories, ...defaultCategories]));
 
-  // 1) Despesas padrão, cartão de crédito e parceladas da tabela expenses
+  // 1) Despesas padrão, cartão de crédito e parceladas da tabela expenses (excluindo Endividamento)
+  const monthlyOnlyExpenses = expenses.filter((e) => !isEndividamentoExpense(e));
   const filteredExpenses =
     referenceMonth && monthScope === "selected"
-      ? expenses.filter((e) => getYearMonthKey(e.date) === referenceMonth)
-      : expenses;
+      ? monthlyOnlyExpenses.filter((e) => getYearMonthKey(e.date) === referenceMonth)
+      : monthlyOnlyExpenses;
 
   const unifiedItems: UnifiedOutflowItem[] = filteredExpenses.map((e) => ({
     rowKey: `exp-${e.id}`,
@@ -235,8 +238,9 @@ export default function ExpenseTable({
         : undefined,
   }));
 
-  // 2) Dívidas parceladas e endividamentos em atraso integrados nas saídas
+  // 2) Dívidas parceladas do mês integradas nas saídas (excluindo Endividamento)
   for (const debt of debts) {
+    if (isEndividamentoDebt(debt)) continue;
     if (debt.debtMode === "installment") {
       const schedule = buildDebtSchedule(debt);
       if (referenceMonth && monthScope === "selected") {
@@ -728,6 +732,12 @@ export default function ExpenseTable({
                   </select>
                 </div>
               </div>
+
+              {category.trim().toLowerCase() === "endividamento" && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-800 font-medium">
+                  Lançamentos na categoria <strong>Endividamento</strong> ficam separados das despesas totais do mês e são gerenciados na aba <strong>Endividamento</strong>.
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Forma de Pagamento</label>

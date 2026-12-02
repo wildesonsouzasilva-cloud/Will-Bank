@@ -82,6 +82,7 @@ export interface DebtRecord {
   creditor: string;
   debtMode: "overdue" | "installment";
   category:
+    | "Endividamento"
     | "Empréstimo"
     | "Fatura de Cartão Atrasada"
     | "Financiamento"

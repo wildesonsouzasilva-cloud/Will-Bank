@@ -14,7 +14,8 @@ import {
   Calculator,
   Clock,
   Cloud,
-  LogOut
+  LogOut,
+  ShieldAlert,
 } from "lucide-react";
 
 interface NavbarProps {
@@ -23,6 +24,7 @@ interface NavbarProps {
   month: string;
   setMonth: (month: string) => void;
   pendingDebtsCount?: number;
+  indebtednessCount?: number;
   budgetAlertsCount?: number;
   userName?: string | null;
   userEmail?: string | null;
@@ -52,6 +54,7 @@ export default function Navbar({
   month,
   setMonth,
   pendingDebtsCount = 0,
+  indebtednessCount = 0,
   budgetAlertsCount = 0,
   userName,
   userEmail,
@@ -70,6 +73,7 @@ export default function Navbar({
   const tabs = [
     { id: "dashboard", label: "Visão Geral", icon: LayoutDashboard },
     { id: "debts", label: "A Pagar & Dívidas", icon: Clock, badge: pendingDebtsCount },
+    { id: "indebtedness", label: "Endividamento", icon: ShieldAlert, badge: indebtednessCount },
     { id: "expenses", label: "Despesas", icon: Receipt },
     { id: "income", label: "Receitas", icon: TrendingUp },
     { id: "budget", label: "Orçamentos", icon: PieChart },

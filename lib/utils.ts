@@ -158,3 +158,30 @@ export function computeCreditCardInvoiceDueDate(
   };
 }
 
+export const ENDIVIDAMENTO_CATEGORY = "Endividamento";
+
+export function isEndividamentoDebt(debt: {
+  debtMode?: string;
+  category?: string;
+}): boolean {
+  if (debt.debtMode === "overdue") return true;
+  return (debt.category || "").trim().toLowerCase() === "endividamento";
+}
+
+export function isEndividamentoExpense(expense: { category?: string }): boolean {
+  return (expense.category || "").trim().toLowerCase() === "endividamento";
+}
+
+export function getDebtRemainingAmount(debt: {
+  status?: string;
+  totalInstallments: number;
+  paidInstallments: number;
+  totalAmount: number;
+  installmentAmount: number;
+}): number {
+  if (debt.status === "paid") return 0;
+  if (debt.totalInstallments <= 1) return debt.totalAmount;
+  const remainingInstallments = Math.max(0, debt.totalInstallments - debt.paidInstallments);
+  return remainingInstallments * debt.installmentAmount;
+}
+

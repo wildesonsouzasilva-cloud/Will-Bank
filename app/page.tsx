@@ -17,10 +17,18 @@ import FamilyMembersManager from "@/components/FamilyMembersManager";
 import InvestmentSimulator from "@/components/InvestmentSimulator";
 import FinFamAiAssistant from "@/components/FinFamAiAssistant";
 import PendingDebtsManager from "@/components/PendingDebtsManager";
+import EndividamentoManager from "@/components/EndividamentoManager";
 import TitheConfigPanel from "@/components/TitheConfigPanel";
 
 import { auth, googleProvider, testFirestoreConnection } from "@/lib/firebase";
-import { addMonthsIso, buildDebtSchedule, getYearMonthKey } from "@/lib/utils";
+import {
+  addMonthsIso,
+  buildDebtSchedule,
+  getYearMonthKey,
+  isEndividamentoDebt,
+  isEndividamentoExpense,
+  getDebtRemainingAmount,
+} from "@/lib/utils";
 import {
   ensureWorkspaceInitialized,
   subscribeToWorkspace,
@@ -244,7 +252,9 @@ export default function Home() {
   }, [isAuthReady, user]);
 
   const skippedTitheSet = new Set(skippedTitheIds);
-  const monthExpenses = expenses.filter((e) => getYearMonthKey(e.date) === month);
+  const monthExpenses = expenses.filter(
+    (e) => getYearMonthKey(e.date) === month && !isEndividamentoExpense(e)
+  );
   const monthIncomes = incomes.filter((i) => {
     const incMonth = getYearMonthKey(i.date);
     if (incMonth === month) return true;
@@ -351,9 +361,10 @@ export default function Home() {
     );
   }
 
-  // Month-aware calculations (filters dynamically when user switches reference month/year)
+  // Month-aware calculations (filters dynamically when user switches reference month/year; excludes Endividamento)
   const monthDebtOutflows: Expense[] = [];
   for (const d of debts) {
+    if (isEndividamentoDebt(d)) continue;
     if (d.debtMode === "installment") {
       const schedule = buildDebtSchedule(d);
       for (const item of schedule) {
@@ -371,21 +382,6 @@ export default function Home() {
             status: item.isPaid ? "paid" : "pending",
           });
         }
-      }
-    } else if (d.debtMode === "overdue") {
-      const ym = getYearMonthKey(d.dueDate);
-      const matchesMonth = d.status !== "paid" ? !ym || ym <= month : ym === month;
-      if (matchesMonth) {
-        monthDebtOutflows.push({
-          id: `debt-overdue-${d.id}`,
-          description: `${d.title} (Em atraso)`,
-          amount: d.totalAmount,
-          date: d.dueDate,
-          category: d.category,
-          memberId: d.memberId,
-          paymentMethod: "debit",
-          status: d.status === "paid" ? "paid" : "pending",
-        });
       }
     }
   }
@@ -449,7 +445,7 @@ export default function Home() {
       "Lazer",
       "Outros",
     ])
-  );
+  ).filter((cat) => cat.trim().toLowerCase() !== "endividamento");
 
   const pendingTitheSyncCount =
     titheConfig.enabled && titheConfig.percentage > 0
@@ -469,41 +465,40 @@ export default function Home() {
         }).length
       : 0;
 
-  // Débitos a Pagar & Endividamentos no Mês de Referência
+  // Débitos a Pagar no Mês de Referência (sem misturar Endividamento)
   const pendingExpenses = monthExpenses.filter((e) => e.status === "pending");
-  const pendingExpensesAmount = pendingExpenses.reduce((acc, curr) => acc + curr.amount, 0);
   const creditCardsUsedAmount = creditCards.reduce((acc, curr) => acc + curr.used, 0);
-  const activeOverdueDebts = debts.filter((d) => {
-    if (d.debtMode !== "overdue" || d.status === "paid") return false;
-    const ym = getYearMonthKey(d.dueDate);
-    return !ym || ym <= month;
-  });
-  const activeOverdueAmount = activeOverdueDebts.reduce((acc, d) => acc + d.totalAmount, 0);
 
-  let monthInstallmentsDueAmount = 0;
   let monthInstallmentsDueCount = 0;
   for (const d of debts) {
+    if (isEndividamentoDebt(d)) continue;
     if (d.debtMode !== "installment" || d.status === "paid") continue;
     for (let k = d.paidInstallments + 1; k <= d.totalInstallments; k++) {
       const offset = k - (d.paidInstallments + 1);
       if (getYearMonthKey(addMonthsIso(d.dueDate, offset)) === month) {
-        monthInstallmentsDueAmount += d.installmentAmount;
         monthInstallmentsDueCount += 1;
         break;
       }
     }
   }
 
-  const totalPendingDebts =
-    pendingExpensesAmount +
-    creditCardsUsedAmount +
-    activeOverdueAmount +
-    monthInstallmentsDueAmount;
   const pendingDebtsCount =
     pendingExpenses.length +
     creditCards.filter((c) => c.used > 0).length +
-    activeOverdueDebts.length +
     monthInstallmentsDueCount;
+
+  // Endividamento (separado das dívidas do mês e das despesas totais)
+  const activeIndebtednessDebts = debts.filter(
+    (d) => isEndividamentoDebt(d) && d.status !== "paid"
+  );
+  const activeIndebtednessExpenses = expenses.filter(
+    (e) => isEndividamentoExpense(e) && e.status !== "paid"
+  );
+  const indebtednessTotal =
+    activeIndebtednessDebts.reduce((acc, d) => acc + getDebtRemainingAmount(d), 0) +
+    activeIndebtednessExpenses.reduce((acc, e) => acc + e.amount, 0);
+  const indebtednessCount =
+    activeIndebtednessDebts.length + activeIndebtednessExpenses.length;
 
   const budgetAlertsCount = monthBudgets.filter(
     (b) => b.allocated > 0 && (b.spent / b.allocated) * 100 > 80
@@ -1077,6 +1072,7 @@ export default function Home() {
         month={month}
         setMonth={handleMonthChange}
         pendingDebtsCount={pendingDebtsCount}
+        indebtednessCount={indebtednessCount}
         budgetAlertsCount={budgetAlertsCount}
         userName={user.displayName}
         userEmail={user.email}
@@ -1113,6 +1109,9 @@ export default function Home() {
               titheExpenseTotal={titheExpenseTotal}
               tithePendingTotal={tithePendingTotal}
               projectedTitheTotal={projectedTitheTotal}
+              indebtednessTotal={indebtednessTotal}
+              indebtednessCount={indebtednessCount}
+              onOpenIndebtedness={() => setActiveTab("indebtedness")}
               balance={balance}
               cashBalance={cashBalance}
               pendingAmount={monthPendingOutflowsAmount}
@@ -1182,12 +1181,29 @@ export default function Home() {
             familyMembers={familyMembers}
             debts={debts}
             referenceMonth={month}
+            indebtednessCount={indebtednessCount}
+            onOpenIndebtedness={() => setActiveTab("indebtedness")}
             onToggleStatus={handleToggleExpenseStatus}
             onPayCreditCardInvoice={handlePayCreditCardInvoice}
             onAddDebt={handleAddDebt}
             onPayDebtInstallment={handlePayDebtInstallment}
             onSettleDebt={handleSettleDebt}
             onDeleteDebt={handleDeleteDebt}
+          />
+        )}
+
+        {activeTab === "indebtedness" && (
+          <EndividamentoManager
+            debts={debts}
+            expenses={expenses}
+            familyMembers={familyMembers}
+            referenceMonth={month}
+            onAddDebt={handleAddDebt}
+            onPayDebtInstallment={handlePayDebtInstallment}
+            onSettleDebt={handleSettleDebt}
+            onDeleteDebt={handleDeleteDebt}
+            onToggleExpenseStatus={handleToggleExpenseStatus}
+            onDeleteExpense={handleDeleteExpense}
           />
         )}
 

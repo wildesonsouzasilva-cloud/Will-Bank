@@ -166,6 +166,7 @@ service cloud.firestore {
         isValidNonEmptyStr(data.creditor, 100) &&
         data.debtMode in ['overdue', 'installment'] &&
         data.category in [
+          'Endividamento',
           'Empréstimo',
           'Fatura de Cartão Atrasada',
           'Financiamento',
