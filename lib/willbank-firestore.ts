@@ -972,12 +972,13 @@ export async function updateExpenseInCloud(
 export async function payCreditCardInvoiceInCloud(
   uid: string,
   cardId: string,
-  pendingCardExpenses: Expense[]
+  pendingCardExpenses: Expense[],
+  nextCardUsed = 0
 ): Promise<void> {
   const cardPath = `users/${uid}/creditCards/${cardId}`;
   try {
     await updateDoc(doc(db, "users", uid, "creditCards", cardId), {
-      used: 0,
+      used: clampNum(nextCardUsed, 0),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

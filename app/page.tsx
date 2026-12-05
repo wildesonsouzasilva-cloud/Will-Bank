@@ -175,6 +175,9 @@ export default function Home() {
   const [skippedTitheIds, setSkippedTitheIds] = useState<string[]>([]);
 
   const inFlightAutoTithesRef = useRef<Set<string>>(new Set());
+  const cleanedOrphanTithesRef = useRef<Set<string>>(new Set());
+  const orphanPendingTithesRef = useRef<Expense[]>([]);
+  const latestMonthWriteRef = useRef<{ month: string; at: number } | null>(null);
   const autoLaunchMissingRef = useRef<Expense[]>([]);
   const addExpensesBatchRef = useRef<(items: Expense[]) => void>(() => {});
 
@@ -207,6 +210,7 @@ export default function Home() {
     let unsubscribeData: (() => void) | null = null;
     const uid = user.uid;
     inFlightAutoTithesRef.current.clear();
+    cleanedOrphanTithesRef.current.clear();
     setSkippedTitheIds(readSkippedTithes(uid));
 
     const initAndSubscribe = async () => {
@@ -217,7 +221,13 @@ export default function Home() {
         if (cancelled) return;
 
         unsubscribeData = subscribeToWorkspace(uid, {
-          onMonth: setMonth,
+          onMonth: (cloudMonth) => {
+            const recent = latestMonthWriteRef.current;
+            if (recent && Date.now() - recent.at < 4000 && cloudMonth !== recent.month) {
+              return;
+            }
+            setMonth(cloudMonth);
+          },
           onTitheConfig: setTitheConfig,
           onFamilyMembers: setFamilyMembers,
           onCreditCards: setCreditCards,
@@ -252,14 +262,26 @@ export default function Home() {
   }, [isAuthReady, user]);
 
   const skippedTitheSet = new Set(skippedTitheIds);
-  const monthExpenses = expenses.filter(
+  const incomeById = new Map(incomes.map((i) => [i.id, i]));
+  const orphanPendingAutoTithes = expenses.filter((e) => {
+    if (!e.sourceIncomeId || e.status !== "pending") return false;
+    const src = incomeById.get(e.sourceIncomeId);
+    if (!src) return false;
+    const expYm = getYearMonthKey(e.date);
+    const srcYm = getYearMonthKey(src.date);
+    return Boolean(
+      expYm && srcYm && expYm !== srcYm && e.id === buildTitheExpenseId(src.id, expYm)
+    );
+  });
+  const orphanPendingTitheIds = new Set(orphanPendingAutoTithes.map((e) => e.id));
+  orphanPendingTithesRef.current = orphanPendingAutoTithes;
+
+  const cleanExpenses = expenses.filter((e) => !orphanPendingTitheIds.has(e.id));
+
+  const monthExpenses = cleanExpenses.filter(
     (e) => getYearMonthKey(e.date) === month && !isEndividamentoExpense(e)
   );
-  const monthIncomes = incomes.filter((i) => {
-    const incMonth = getYearMonthKey(i.date);
-    if (incMonth === month) return true;
-    return Boolean(i.isRecurring && incMonth && incMonth <= month);
-  });
+  const monthIncomes = incomes.filter((i) => getYearMonthKey(i.date) === month);
 
   const autoLaunchMissing: Expense[] = [];
   if (isAuthReady && user && !isLoadingWorkspace && titheConfig.enabled && titheConfig.percentage > 0) {
@@ -269,7 +291,7 @@ export default function Home() {
       const targetYm = getYearMonthKey(targetDate) || month;
       const titheId = buildTitheExpenseId(inc.id, targetYm);
       if (skippedTitheSet.has(titheId)) continue;
-      const existing = findTitheExpenseForIncome(expenses, inc, targetYm);
+      const existing = findTitheExpenseForIncome(cleanExpenses, inc, targetYm);
       if (existing) continue;
       const titheAmount = Number(((inc.amount * titheConfig.percentage) / 100).toFixed(2));
       if (titheAmount <= 0) continue;
@@ -291,6 +313,26 @@ export default function Home() {
   const autoTitheMissingKey = autoLaunchMissing
     .map((item) => `${item.id}:${item.amount}:${item.category}:${item.date}`)
     .join("|");
+
+  const orphanPendingTitheKey = orphanPendingAutoTithes.map((item) => item.id).join("|");
+
+  useEffect(() => {
+    if (!isAuthReady || isLoadingWorkspace || !user?.uid || !orphanPendingTitheKey) return;
+    const toDelete = orphanPendingTithesRef.current.filter(
+      (item) => !cleanedOrphanTithesRef.current.has(item.id)
+    );
+    if (toDelete.length === 0) return;
+    const deleteIds = new Set(toDelete.map((item) => item.id));
+    for (const item of toDelete) {
+      cleanedOrphanTithesRef.current.add(item.id);
+    }
+    setExpenses((prev) => prev.filter((e) => !deleteIds.has(e.id)));
+    for (const item of toDelete) {
+      void deleteExpenseInCloud(user.uid, item).catch((err) => {
+        console.error("Erro ao limpar dízimo projetado órfão:", err);
+      });
+    }
+  }, [isAuthReady, isLoadingWorkspace, user?.uid, orphanPendingTitheKey]);
 
   useEffect(() => {
     if (!isAuthReady || isLoadingWorkspace || !user?.uid || !autoTitheMissingKey) return;
@@ -465,9 +507,11 @@ export default function Home() {
         }).length
       : 0;
 
-  // Débitos a Pagar no Mês de Referência (sem misturar Endividamento)
+  // Débitos a Pagar no Mês de Referência (sem misturar Endividamento nem saldo de outros meses)
   const pendingExpenses = monthExpenses.filter((e) => e.status === "pending");
-  const creditCardsUsedAmount = creditCards.reduce((acc, curr) => acc + curr.used, 0);
+  const monthCardsPendingCount = creditCards.filter((c) =>
+    pendingExpenses.some((e) => e.paymentMethod === "credit_card" && e.cardId === c.id)
+  ).length;
 
   let monthInstallmentsDueCount = 0;
   for (const d of debts) {
@@ -484,14 +528,14 @@ export default function Home() {
 
   const pendingDebtsCount =
     pendingExpenses.length +
-    creditCards.filter((c) => c.used > 0).length +
+    monthCardsPendingCount +
     monthInstallmentsDueCount;
 
   // Endividamento (separado das dívidas do mês e das despesas totais)
   const activeIndebtednessDebts = debts.filter(
     (d) => isEndividamentoDebt(d) && d.status !== "paid"
   );
-  const activeIndebtednessExpenses = expenses.filter(
+  const activeIndebtednessExpenses = cleanExpenses.filter(
     (e) => isEndividamentoExpense(e) && e.status !== "paid"
   );
   const indebtednessTotal =
@@ -506,6 +550,7 @@ export default function Home() {
 
   // Handlers
   const handleMonthChange = (nextMonth: string) => {
+    latestMonthWriteRef.current = { month: nextMonth, at: Date.now() };
     setMonth(nextMonth);
     void runCloudAction(() => updateReferenceMonth(user.uid, nextMonth));
   };
@@ -698,22 +743,30 @@ export default function Home() {
     void runCloudAction(() => toggleExpenseStatusInCloud(user.uid, target));
   };
 
-  const handlePayCreditCardInvoice = (cardId: string) => {
+  const handlePayCreditCardInvoice = (cardId: string, targetMonth?: string) => {
     const pendingCardExpenses = expenses.filter(
-      (e) => e.paymentMethod === "credit_card" && e.cardId === cardId && e.status !== "paid"
+      (e) =>
+        e.paymentMethod === "credit_card" &&
+        e.cardId === cardId &&
+        e.status !== "paid" &&
+        (!targetMonth || getYearMonthKey(e.date) === targetMonth)
     );
+    const paidIds = new Set(pendingCardExpenses.map((e) => e.id));
+    const paidAmount = pendingCardExpenses.reduce((acc, e) => acc + e.amount, 0);
+    const currentCard = creditCards.find((c) => c.id === cardId);
+    const nextCardUsed = targetMonth && currentCard
+      ? Math.max(0, currentCard.used - paidAmount)
+      : 0;
 
     setCreditCards((prev) =>
-      prev.map((c) => (c.id === cardId ? { ...c, used: 0 } : c))
+      prev.map((c) => (c.id === cardId ? { ...c, used: nextCardUsed } : c))
     );
     setExpenses((prev) =>
-      prev.map((e) =>
-        e.paymentMethod === "credit_card" && e.cardId === cardId ? { ...e, status: "paid" } : e
-      )
+      prev.map((e) => (paidIds.has(e.id) ? { ...e, status: "paid" } : e))
     );
 
     void runCloudAction(() =>
-      payCreditCardInvoiceInCloud(user.uid, cardId, pendingCardExpenses)
+      payCreditCardInvoiceInCloud(user.uid, cardId, pendingCardExpenses, nextCardUsed)
     );
   };
 
@@ -1116,7 +1169,7 @@ export default function Home() {
               cashBalance={cashBalance}
               pendingAmount={monthPendingOutflowsAmount}
               creditCardMonthTotal={creditCardMonthTotal}
-              totalCardsUsed={creditCardsUsedAmount}
+              totalCardsUsed={creditCardMonthTotal}
               totalCardsLimit={totalCardsLimit}
               cardsCount={creditCards.length}
             />
@@ -1144,7 +1197,7 @@ export default function Home() {
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <ExpenseTable
-                expenses={expenses}
+                expenses={cleanExpenses}
                 debts={debts}
                 familyMembers={familyMembers}
                 creditCards={creditCards}
@@ -1176,7 +1229,7 @@ export default function Home() {
 
         {activeTab === "debts" && (
           <PendingDebtsManager
-            expenses={expenses}
+            expenses={cleanExpenses}
             creditCards={creditCards}
             familyMembers={familyMembers}
             debts={debts}
@@ -1195,7 +1248,7 @@ export default function Home() {
         {activeTab === "indebtedness" && (
           <EndividamentoManager
             debts={debts}
-            expenses={expenses}
+            expenses={cleanExpenses}
             familyMembers={familyMembers}
             referenceMonth={month}
             onAddDebt={handleAddDebt}
@@ -1209,7 +1262,7 @@ export default function Home() {
 
         {activeTab === "expenses" && (
           <ExpenseTable
-            expenses={expenses}
+            expenses={cleanExpenses}
             debts={debts}
             familyMembers={familyMembers}
             creditCards={creditCards}
@@ -1259,6 +1312,8 @@ export default function Home() {
         {activeTab === "cards" && (
           <CreditCardsManager
             cards={creditCards}
+            expenses={cleanExpenses}
+            referenceMonth={month}
             onAddCard={handleAddCard}
             onDeleteCard={handleDeleteCard}
           />
@@ -1286,6 +1341,7 @@ export default function Home() {
 
         {activeTab === "ai" && (
           <FinFamAiAssistant
+            key={month}
             expenses={monthAllOutflows}
             incomes={monthIncomes}
             budgets={monthBudgets}

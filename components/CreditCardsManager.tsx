@@ -1,17 +1,30 @@
 "use client";
 
 import React, { useState } from "react";
-import { CreditCard } from "@/lib/types";
-import { formatCurrency } from "@/lib/utils";
-import { CreditCard as CardIcon, Plus, Calendar, ShieldCheck, Trash2 } from "lucide-react";
+import { CreditCard, Expense } from "@/lib/types";
+import {
+  formatCurrency,
+  formatMonthYearPt,
+  getYearMonthKey,
+  isEndividamentoExpense,
+} from "@/lib/utils";
+import { CreditCard as CardIcon, Plus, Trash2 } from "lucide-react";
 
 interface CreditCardsManagerProps {
   cards: CreditCard[];
+  expenses?: Expense[];
+  referenceMonth?: string;
   onAddCard: (card: CreditCard) => void;
   onDeleteCard: (id: string) => void;
 }
 
-export default function CreditCardsManager({ cards, onAddCard, onDeleteCard }: CreditCardsManagerProps) {
+export default function CreditCardsManager({
+  cards,
+  expenses = [],
+  referenceMonth,
+  onAddCard,
+  onDeleteCard,
+}: CreditCardsManagerProps) {
   const [showModal, setShowModal] = useState(false);
   const [name, setName] = useState("");
   const [holder, setHolder] = useState("");
@@ -48,7 +61,11 @@ export default function CreditCardsManager({ cards, onAddCard, onDeleteCard }: C
       <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
         <div>
           <h3 className="font-bold text-slate-900 text-lg">Cartões de Crédito da Família</h3>
-          <p className="text-xs text-slate-500">Acompanhe limites consolidados, datas de fechamento e faturas</p>
+          <p className="text-xs text-slate-500">
+            {referenceMonth
+              ? `Faturas previstas para ${formatMonthYearPt(referenceMonth)}, limites consolidados e datas de fechamento`
+              : "Acompanhe limites consolidados, datas de fechamento e faturas"}
+          </p>
         </div>
         <button
           onClick={() => setShowModal(true)}
@@ -61,8 +78,20 @@ export default function CreditCardsManager({ cards, onAddCard, onDeleteCard }: C
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {cards.map((card) => {
-          const usedPercentage = (card.used / (card.limit || 1)) * 100;
-          const available = card.limit - card.used;
+          const monthInvoiceTotal = referenceMonth
+            ? expenses
+                .filter(
+                  (e) =>
+                    !isEndividamentoExpense(e) &&
+                    e.paymentMethod === "credit_card" &&
+                    e.cardId === card.id &&
+                    getYearMonthKey(e.date) === referenceMonth
+                )
+                .reduce((acc, e) => acc + e.amount, 0)
+            : card.used;
+          const displayUsed = referenceMonth ? monthInvoiceTotal : card.used;
+          const usedPercentage = (displayUsed / (card.limit || 1)) * 100;
+          const available = Math.max(0, card.limit - displayUsed);
 
           return (
             <div
@@ -94,7 +123,12 @@ export default function CreditCardsManager({ cards, onAddCard, onDeleteCard }: C
               <div className="mt-4 pt-4 border-t border-slate-800 space-y-3">
                 <div>
                   <div className="flex justify-between text-xs mb-1">
-                    <span className="text-slate-400">Fatura Atual: <strong>{formatCurrency(card.used)}</strong></span>
+                    <span className="text-slate-400">
+                      {referenceMonth
+                        ? `Fatura ${formatMonthYearPt(referenceMonth, true)}: `
+                        : "Fatura Atual: "}
+                      <strong>{formatCurrency(displayUsed)}</strong>
+                    </span>
                     <span className="text-slate-400">Limite: <strong>{formatCurrency(card.limit)}</strong></span>
                   </div>
                   <div className="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">

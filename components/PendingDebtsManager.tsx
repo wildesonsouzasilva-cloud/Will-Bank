@@ -37,7 +37,7 @@ interface PendingDebtsManagerProps {
   indebtednessCount?: number;
   onOpenIndebtedness?: () => void;
   onToggleStatus: (id: string) => void;
-  onPayCreditCardInvoice?: (cardId: string) => void;
+  onPayCreditCardInvoice?: (cardId: string, targetMonth?: string) => void;
   onAddDebt: (debt: DebtRecord) => void;
   onPayDebtInstallment: (id: string) => void;
   onSettleDebt: (id: string) => void;
@@ -192,7 +192,28 @@ export default function PendingDebtsManager({
       ? allPendingExpenses.filter((e) => getYearMonthKey(e.date) === referenceMonth)
       : allPendingExpenses;
 
-  const cardsWithBalance = creditCards.filter((c) => c.used > 0);
+  const isSelectedMonthScope = Boolean(referenceMonth && monthScope === "selected");
+
+  const cardInvoices = creditCards
+    .map((card) => {
+      const monthPendingAmount = isSelectedMonthScope
+        ? expenses
+            .filter(
+              (e) =>
+                !isEndividamentoExpense(e) &&
+                e.paymentMethod === "credit_card" &&
+                e.cardId === card.id &&
+                e.status === "pending" &&
+                getYearMonthKey(e.date) === referenceMonth
+            )
+            .reduce((acc, e) => acc + e.amount, 0)
+        : card.used;
+      return {
+        card,
+        invoiceAmount: monthPendingAmount,
+      };
+    })
+    .filter((entry) => entry.invoiceAmount > 0);
 
   // Somente parcelamentos do mês (nunca misturar Endividamento)
   const allInstallmentDebts = debts.filter(
@@ -203,19 +224,20 @@ export default function PendingDebtsManager({
       (selectedMember === "all" || d.memberId === selectedMember)
   );
 
-  const installmentDebts =
-    referenceMonth && monthScope === "selected"
-      ? allInstallmentDebts.filter((d) =>
-          buildDebtSchedule(d).some((item) => !item.isPaid && item.yearMonth === referenceMonth)
-        )
-      : allInstallmentDebts;
+  const installmentDebts = isSelectedMonthScope
+    ? allInstallmentDebts.filter((d) =>
+        buildDebtSchedule(d).some((item) => !item.isPaid && item.yearMonth === referenceMonth)
+      )
+    : allInstallmentDebts;
 
-  const paidDebts = debts.filter(
-    (d) =>
-      !isEndividamentoDebt(d) &&
-      d.status === "paid" &&
-      (selectedMember === "all" || d.memberId === selectedMember)
-  );
+  const paidDebts = debts.filter((d) => {
+    if (isEndividamentoDebt(d) || d.status !== "paid") return false;
+    if (selectedMember !== "all" && d.memberId !== selectedMember) return false;
+    if (isSelectedMonthScope && referenceMonth) {
+      return buildDebtSchedule(d).some((item) => item.yearMonth === referenceMonth);
+    }
+    return true;
+  });
 
   const getDebtMonthInstallment = (d: DebtRecord) => {
     if (!referenceMonth) return null;
@@ -225,14 +247,13 @@ export default function PendingDebtsManager({
   };
 
   const totalPendingExpenses = pendingExpenses.reduce((acc, curr) => acc + curr.amount, 0);
-  const totalCardInvoices = cardsWithBalance.reduce((acc, curr) => acc + curr.used, 0);
-  const totalInstallmentsRemaining =
-    referenceMonth && monthScope === "selected"
-      ? installmentDebts.reduce((acc, curr) => {
-          const item = getDebtMonthInstallment(curr);
-          return acc + (item ? item.amount : 0);
-        }, 0)
-      : installmentDebts.reduce((acc, curr) => acc + getDebtRemainingAmount(curr), 0);
+  const totalCardInvoices = cardInvoices.reduce((acc, entry) => acc + entry.invoiceAmount, 0);
+  const totalInstallmentsRemaining = isSelectedMonthScope
+    ? installmentDebts.reduce((acc, curr) => {
+        const item = getDebtMonthInstallment(curr);
+        return acc + (item ? item.amount : 0);
+      }, 0)
+    : installmentDebts.reduce((acc, curr) => acc + getDebtRemainingAmount(curr), 0);
 
   const totalDebtsToPay =
     totalPendingExpenses + totalCardInvoices + totalInstallmentsRemaining;
@@ -474,7 +495,7 @@ export default function PendingDebtsManager({
               {formatCurrency(totalCardInvoices + totalPendingExpenses)}
             </h4>
             <p className="text-xs text-slate-500 mt-1">
-              {cardsWithBalance.length} faturas + {pendingExpenses.length} contas
+              {cardInvoices.length} faturas + {pendingExpenses.length} contas
             </p>
           </div>
         </div>
@@ -723,23 +744,33 @@ export default function PendingDebtsManager({
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="p-5 border-b border-slate-100 flex items-center justify-between">
             <div>
-              <h4 className="font-bold text-slate-900 text-base">Faturas de Cartão em Aberto</h4>
-              <p className="text-xs text-slate-500">Valores acumulados até o vencimento da fatura</p>
+              <h4 className="font-bold text-slate-900 text-base">
+                {isSelectedMonthScope && referenceMonth
+                  ? `Faturas de Cartão (${formatMonthYearPt(referenceMonth)})`
+                  : "Faturas de Cartão em Aberto"}
+              </h4>
+              <p className="text-xs text-slate-500">
+                {isSelectedMonthScope && referenceMonth
+                  ? `Compras e parcelas no cartão com vencimento em ${formatMonthYearPt(referenceMonth)}`
+                  : "Valores acumulados até o vencimento da fatura"}
+              </p>
             </div>
             <span className="text-xs font-semibold px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-full">
-              {cardsWithBalance.length} faturas ativas
+              {cardInvoices.length} faturas ativas
             </span>
           </div>
 
-          {cardsWithBalance.length === 0 ? (
+          {cardInvoices.length === 0 ? (
             <div className="p-8 text-center text-slate-400 text-sm">
               <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
-              Nenhum cartão com fatura em aberto! Todas as faturas estão zeradas.
+              {isSelectedMonthScope && referenceMonth
+                ? `Nenhuma fatura de cartão em aberto para ${formatMonthYearPt(referenceMonth)}.`
+                : "Nenhum cartão com fatura em aberto! Todas as faturas estão zeradas."}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-5">
-              {cardsWithBalance.map((card) => {
-                const usedPercent = ((card.used / (card.limit || 1)) * 100).toFixed(0);
+              {cardInvoices.map(({ card, invoiceAmount }) => {
+                const usedPercent = ((invoiceAmount / (card.limit || 1)) * 100).toFixed(0);
 
                 return (
                   <div
@@ -764,9 +795,13 @@ export default function PendingDebtsManager({
 
                     <div className="space-y-2 pt-2 border-t border-slate-200">
                       <div className="flex justify-between items-baseline">
-                        <span className="text-xs text-slate-600">Valor da Fatura:</span>
+                        <span className="text-xs text-slate-600">
+                          {isSelectedMonthScope && referenceMonth
+                            ? `Fatura ${formatMonthYearPt(referenceMonth, true)}:`
+                            : "Valor da Fatura:"}
+                        </span>
                         <span className="text-lg font-extrabold text-slate-900">
-                          {formatCurrency(card.used)}
+                          {formatCurrency(invoiceAmount)}
                         </span>
                       </div>
 
@@ -786,11 +821,18 @@ export default function PendingDebtsManager({
 
                     {onPayCreditCardInvoice && (
                       <button
-                        onClick={() => onPayCreditCardInvoice(card.id)}
+                        onClick={() =>
+                          onPayCreditCardInvoice(
+                            card.id,
+                            isSelectedMonthScope ? referenceMonth : undefined
+                          )
+                        }
                         className="w-full mt-2 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-600 text-white rounded-xl text-xs font-semibold hover:bg-emerald-700 transition-colors shadow-xs"
                       >
                         <Check className="w-3.5 h-3.5" />
-                        Liquidar Fatura (Zerar)
+                        {isSelectedMonthScope && referenceMonth
+                          ? `Liquidar Fatura (${formatMonthYearPt(referenceMonth, true)})`
+                          : "Liquidar Fatura (Zerar)"}
                       </button>
                     )}
                   </div>

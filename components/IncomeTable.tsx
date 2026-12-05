@@ -35,7 +35,7 @@ export default function IncomeTable({
   const [category, setCategory] = useState("Salário");
   const [memberId, setMemberId] = useState(familyMembers[0]?.id || "");
   const [date, setDate] = useState(`${referenceMonth || "2026-11"}-05`);
-  const [isRecurring, setIsRecurring] = useState(true);
+  const [isRecurring, setIsRecurring] = useState(false);
   const [status, setStatus] = useState<"received" | "pending">("received");
 
   const openCreateModal = () => {
@@ -45,7 +45,7 @@ export default function IncomeTable({
     setCategory("Salário");
     setMemberId(familyMembers[0]?.id || "");
     setDate(`${referenceMonth || "2026-11"}-05`);
-    setIsRecurring(true);
+    setIsRecurring(false);
     setStatus("received");
     setShowModal(true);
   };
@@ -106,24 +106,11 @@ export default function IncomeTable({
 
   const categories = ["Salário", "Investimentos", "Freelance", "Aluguel Recebido", "Bônus", "Outros"];
 
-  const getDisplayedDate = (income: Income) => {
-    const isProjectedRecurring =
-      referenceMonth &&
-      monthScope === "selected" &&
-      income.isRecurring &&
-      getYearMonthKey(income.date) < referenceMonth;
-    return isProjectedRecurring
-      ? `${referenceMonth}-${(income.date || "2026-11-05").slice(8, 10) || "05"}`
-      : income.date;
-  };
+  const getDisplayedDate = (income: Income) => income.date;
 
   const monthScopedIncomes =
     referenceMonth && monthScope === "selected"
-      ? incomes.filter((inc) => {
-          const incMonth = getYearMonthKey(inc.date);
-          if (incMonth === referenceMonth) return true;
-          return Boolean(inc.isRecurring && incMonth && incMonth <= referenceMonth);
-        })
+      ? incomes.filter((inc) => getYearMonthKey(inc.date) === referenceMonth)
       : incomes;
 
   const receivedTotal = monthScopedIncomes
@@ -266,11 +253,6 @@ export default function IncomeTable({
             ) : (
               visibleIncomes.map((income) => {
                 const member = familyMembers.find((m) => m.id === income.memberId);
-                const isProjectedRecurring =
-                  referenceMonth &&
-                  monthScope === "selected" &&
-                  income.isRecurring &&
-                  getYearMonthKey(income.date) < referenceMonth;
                 const displayedDate = getDisplayedDate(income);
                 const isReceived = income.status !== "pending";
 
@@ -334,9 +316,7 @@ export default function IncomeTable({
                     <td className="px-6 py-4 text-xs">
                       {income.isRecurring ? (
                         <span className="text-blue-600 font-medium bg-blue-50 px-2 py-0.5 rounded-md">
-                          {isProjectedRecurring
-                            ? `Recorrente (desde ${formatMonthYearPt(income.date, true)})`
-                            : "Sim (Mensal)"}
+                          Fixa Mensal
                         </span>
                       ) : (
                         <span className="text-slate-400">Eventual</span>
@@ -496,7 +476,7 @@ export default function IncomeTable({
                   className="rounded text-emerald-600 focus:ring-emerald-500"
                 />
                 <label htmlFor="recurring" className="text-xs font-medium text-slate-700">
-                  Receita Recorrente Mensal
+                  Marcar como Renda Fixa (apenas identificação neste mês)
                 </label>
               </div>
 

@@ -281,31 +281,6 @@ export default function ExpenseTable({
           isNextDebtInstallment: debt.status !== "paid",
         });
       }
-    } else if (debt.debtMode === "overdue") {
-      const ym = getYearMonthKey(debt.dueDate);
-      const matchesSelectedMonth =
-        !referenceMonth ||
-        monthScope !== "selected" ||
-        (debt.status !== "paid" ? !ym || ym <= referenceMonth : ym === referenceMonth);
-
-      if (matchesSelectedMonth) {
-        unifiedItems.push({
-          rowKey: `debt-${debt.id}-overdue`,
-          kind: "debt_overdue",
-          sourceDebt: debt,
-          status: debt.status === "paid" ? "paid" : "pending",
-          description: debt.title,
-          creditor: debt.creditor,
-          category: debt.category,
-          memberId: debt.memberId,
-          date: debt.dueDate,
-          amount: debt.totalAmount,
-          installmentBadge:
-            debt.totalInstallments > 1
-              ? `Parcela ${Math.min(debt.totalInstallments, debt.paidInstallments + 1)}/${debt.totalInstallments}`
-              : undefined,
-        });
-      }
     }
   }
 
@@ -748,6 +723,7 @@ export default function ExpenseTable({
                     setPaymentMethod(nextMethod);
                     if (!editingExpense && nextMethod === "credit_card") {
                       setApplyCardClosingRule(true);
+                      setStatus("pending");
                     }
                   }}
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-rose-500"
